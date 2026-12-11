@@ -113,6 +113,18 @@
     // a contiguous hit beats letters scattered across the string; prefer one that starts a word
     var at = -1, k = t.indexOf(q), wb = function (x) { return x === 0 || /[\/\-_.\s$]/.test(t[x - 1]); };
     while (k >= 0) { if (wb(k)) { at = k; break; } if (at < 0) at = k; k = t.indexOf(q, k + 1); }
+    // words typed with spaces each match in order, each preferably at the start of a word: "glm 5" finds GLM-5.x
+    if (at < 0 && /\s/.test(q.trim())) {
+      var toks = q.trim().split(/\s+/), from = 0, tot = 0, hs = [];
+      for (var ti = 0; ti < toks.length && tot !== null; ti++) {
+        var tk = toks[ti], best = -1, x = t.indexOf(tk, from);
+        while (x >= 0) { if (wb(x)) { best = x; break; } if (best < 0) best = x; x = t.indexOf(tk, x + 1); }
+        if (best < 0) { tot = null; break; }
+        for (var r2 = 1; r2 <= tk.length; r2++) { hs.push(best + r2 - 1); tot += 1 + r2 * 2; }
+        tot += (wb(best) ? 6 : 0) + (ti && best - from <= 1 ? 8 : 0); from = best + tk.length;
+      }
+      if (tot !== null) return [tot - hs[0] * 0.15 - t.length * 0.02 + 8, hs];
+    }
     if (at >= 0) {
       var hit = [], base = 0; for (var r = 1; r <= q.length; r++) { hit.push(at + r - 1); base += 1 + r * 2; }
       var seg = t.slice(t.lastIndexOf('/') + 1);
