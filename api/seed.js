@@ -138,6 +138,12 @@ const ofRepo = id => cached('ofrepo:' + id, 60000, () => fj(`${OPENFACE}/api/v1/
 
 // ---------------------------------------------------------------- chat (a hosted copy of the same open model, via Vercel AI Gateway)
 const GWS = GW_IDS.map(id => ({ id, k: id.split('/')[1] }));
+// the AI Gateway's free tier refuses these ("Free tier users do not have access to this model"; checked Dec 11 2026).
+// their models show no chat until the team has gateway credit: then set SEED_GATEWAY_CREDIT=1 and they come back.
+const GW_CREDIT_ONLY = new Set(['moonshotai/kimi-k3.1-pro', 'zai/glm-5.2', 'zai/glm-5.3', 'zai/glm-5.3-flash', 'deepseek/deepseek-v4-pro',
+  'deepseek/deepseek-v4.1-flash', 'deepseek/deepseek-v4.1-flash-1017', 'google/gemma-4-31b-it', 'alibaba/qwen3.8-27b']);
+const gwOpen = id => !!id && (!!process.env.SEED_GATEWAY_CREDIT || !GW_CREDIT_ONLY.has(id));
+const gwErr = t => /free tier/i.test(String(t)) ? 'this model needs paid gateway credit, so it can\'t talk here yet' : 'the model did not answer: ' + clean(t, 120);
 function norm(s) {
   let n = String(s || '').toLowerCase().replace(/^nvidia-/, '');
   for (let i = 0; i < 3; i++) n = n.replace(/[-_.](bf16|fp8|fp16|int4|int8|awq|gptq|gguf|mlx|hf|instruct|it|chat|base)$/, '');
@@ -148,7 +154,7 @@ function mapModel(repoId) {
   if (!n) return null;
   let m = GWS.find(g => g.k === raw) || GWS.find(g => g.k === n) || GWS.find(g => norm(g.k) === n);
   if (!m) m = GWS.filter(g => !/guard|safeguard/.test(g.k) && (g.k.startsWith(n + '-') || n.startsWith(g.k + '-'))).sort((a, b) => a.k.length - b.k.length)[0];
-  return m ? m.id : null;
+  return m && gwOpen(m.id) ? m.id : null;
 }
 async function chat(req, res, b) {
   if (limited(req, 'chat', 10, 60000) || limited(req, 'chath', 80, 3600000)) return out(res, 429, { error: 'slow down: 10 messages a minute' });
@@ -166,13 +172,13 @@ async function chat(req, res, b) {
   try {
     const r = await fj(GATEWAY + '/chat/completions', {
       method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({ model: gw, messages: [{ role: 'system', content: system }, ...msgs], max_tokens: 420, temperature: 0.7 }),
+      body: JSON.stringify({ model: gw, messages: [{ role: 'system', content: system }, ...msgs], max_tokens: 1000, temperature: 0.7 }),
     }, 45000);
     const reply = clean(r && r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content, 2400)
       .replace(/<think>[\s\S]*?<\/think>/g, '').trim();
     return out(res, 200, { reply: reply || '…', model: gw });
   } catch (e) {
-    return out(res, 502, { error: 'the model did not answer: ' + clean(e.message, 120), model: gw });
+    return out(res, 502, { error: gwErr(e.message), model: gw });
   }
 }
 
@@ -182,11 +188,11 @@ async function chatStream(res, token, gw, system, msgs) {
   try {
     r = await fetch(GATEWAY + '/chat/completions', {
       method: 'POST', headers: { ...UA, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: JSON.stringify({ model: gw, messages: [{ role: 'system', content: system }, ...msgs], max_tokens: 420, temperature: 0.7, stream: true }),
+      body: JSON.stringify({ model: gw, messages: [{ role: 'system', content: system }, ...msgs], max_tokens: 1000, temperature: 0.7, stream: true }),
       signal: AbortSignal.timeout(45000),
     });
-  } catch (e) { return out(res, 502, { error: 'the model did not answer: ' + clean(e.message, 120), model: gw }); }
-  if (!r.ok || !r.body) { const t = await r.text().catch(() => ''); return out(res, 502, { error: 'the model did not answer: ' + clean(r.status + ' ' + t, 120), model: gw }); }
+  } catch (e) { return out(res, 502, { error: gwErr(e.message), model: gw }); }
+  if (!r.ok || !r.body) { const t = await r.text().catch(() => ''); return out(res, 502, { error: gwErr(r.status + ' ' + t), model: gw }); }
   res.statusCode = 200;
   res.setHeader('content-type', 'text/plain; charset=utf-8');
   res.setHeader('cache-control', 'no-store');
