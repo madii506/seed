@@ -59,6 +59,7 @@ def page():
     <a class="brand" href="/" aria-label="SEED home"><i class="sprout" aria-hidden="true"></i>SEED</a>
     <span class="cwd" id="cwd"><span class="u">seeder@seed</span>:<span class="p">~</span></span>
     <span class="sp"></span>
+    <button class="b" id="pbtn" title="find anything (ctrl+k)">find<span class="hide-s dim2">&nbsp;ctrl k</span></button>
     <button class="b g" id="wbtn">connect</button>
   </header>
   <nav class="wins" id="wins" aria-label="pages">{wins}</nav>
