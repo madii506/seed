@@ -7,7 +7,6 @@
 
   var HTML = '' +
     '<div class="l lede">One coin per model. You sign two transactions in your own wallet: the first creates the coin, the second points 100% of its creator fees at the coin\'s vault. From then on, every trade helps keep the model alive.</div>' +
-    '<div class="off" id="offNote" hidden></div>' +
     '<div class="cols"><div>' +
       '<div class="pane"><span class="pt">1/4 · pick a model</span><span class="pr" id="pickCount">loading</span>' +
         '<div class="grep"><span>grep ›</span><input class="in" id="pq" placeholder="search the archive" autocomplete="off" spellcheck="false"></div><div class="gap"></div>' +
@@ -113,8 +112,6 @@
     }
     function problems() {
       var p = [];
-      if (SW && !SW.studio) p.push('launches open once the studio wallet is set');
-      if (SW && !SW.store) p.push('launches open once storage is connected');
       if (!PICK) p.push('pick a model');
       if (!q('#name').value.trim()) p.push('name your coin');
       if (!/^[A-Za-z0-9$._-]{1,10}$/.test(q('#sym').value.trim())) p.push('a ticker of 1 to 10 letters or digits');
@@ -123,14 +120,16 @@
       if (!(window.MW && MW.address)) p.push('connect a wallet');
       return p;
     }
+    // launches stay switched off until the studio wallet and storage are set on the server
+    function closed() { return !!(SW && (!SW.studio || !SW.store)); }
     function check() {
       if (!q('#go')) return;
-      var p = problems();
-      q('#go').disabled = BUSY || p.length > 0;
-      q('#go').title = p.join(' · ');
+      var p = problems(), off = closed();
+      q('#go').disabled = BUSY || off || p.length > 0;
+      q('#go').title = off ? '' : p.join(' · ');
       q('#conn').textContent = window.MW && MW.address ? '◉ ' + S.short(MW.address, 4, 4) : 'connect wallet';
       q('#conn').classList.toggle('g', !(window.MW && MW.address));
-      q('#sumState').textContent = BUSY ? 'launching' : p.length ? 'needs: ' + p[0] : 'ready';
+      q('#sumState').textContent = BUSY ? 'launching' : off ? 'closed' : p.length ? 'needs: ' + p[0] : 'ready';
     }
     function err(t) { var e = q('#err'); e.hidden = !t; e.textContent = t || ''; }
     function step(n, state, note) {
@@ -247,7 +246,6 @@
     S.stats().then(function (j) {
       if (!T.alive(g)) return;
       SW = j.switches || {};
-      if (!SW.studio || !SW.store) { var o = q('#offNote'); o.hidden = false; o.textContent = 'launches are not open yet: ' + (!SW.studio ? 'the studio wallet is not set' : 'storage is not connected') + '. everything else here works, and the launch button switches on by itself.'; }
       check();
     }).catch(function () {});
     S.api('engine').then(function (e) { if (!T.alive(g)) return; CAT = e.catalog; summary(); }).catch(function () {});
