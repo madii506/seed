@@ -103,7 +103,6 @@ p{margin:0}
 .boot .ok{color:var(--g2)}
 .err{color:var(--co);margin-top:8px}
 .note{color:var(--dim);font-size:12px;margin-top:8px}
-.off{border:1px dashed var(--am);color:var(--am);padding:8px 10px;margin:10px 0}
 .blink{animation:blink 1s steps(1) infinite}
 
 /* ---------------------------------------------------------------- bracket buttons */
