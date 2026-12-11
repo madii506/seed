@@ -15,6 +15,14 @@ One memecoin per open AI model. The coin's creator fees rent servers that hold a
 5. **Money.** Fees are counted in euros when they arrive, and node costs accrue by the hour. When a coin's balance runs out, its newest node stops. The studio withdraws what each coin's nodes cost. Every withdrawal is public.
 6. **Verify.** The site's `verify <$TICKER>` and `vault <mint>` commands check a coin against the chain in your browser; the docs page (`man seed`) lists what each number is based on and what the chain can't show.
 
+## The terminal
+
+- Every page is a command: `seed`, `archive`, `launch`, `coins`, `coin <$TICKER>`, `engine`, `chat`, `man seed`, and `model <org/model>` (each model's own page at `/model/<org>/<name>`: swarm, slices, files, how to seed it).
+- `ctrl+k` finds any model, coin, page or command.
+- `insights` adds up the archive in your browser: terabytes at risk, models with no seeder, makers, licenses, sizes.
+- Chat streams the reply as the model writes it. The engine page shows every node slot, lit only by that node's own check-ins.
+- A coin's price, market cap and holders come from Jupiter once it trades; a connected wallet's SOL balance comes from the chain.
+
 ## Files
 
 | Path | What |
@@ -40,6 +48,7 @@ Set these in Vercel (Project → Settings → Environment Variables), then redep
 | `SEED_SECRET` | any random string of 16+ characters: signs node check-ins |
 | `HCLOUD_TOKEN` | a Hetzner Cloud API token (read and write) |
 | `SOLANA_RPC` | optional: a paid RPC URL (default is the public mainnet endpoint) |
+| `SEED_JUP` | optional: another base URL for Jupiter's token API (default `https://lite-api.jup.ag`) |
 | `CRON_SECRET` | optional: limits `/api/tick` to Vercel Cron |
 | `SEED_MAX_NODES` | optional: cap on nodes across all coins (default 20) |
 
