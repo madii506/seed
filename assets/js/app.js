@@ -351,7 +351,7 @@
     $('#menu').addEventListener('click', function () { document.body.classList.toggle('drawer'); });
     $('#scrim').addEventListener('click', closeDrawer);
   }
-  function clock() { var c = $('#clock'); var f = function () { c.textContent = S.hms(Date.now()) + ' utc'; }; f(); setInterval(f, 1000); }
+  function clock() { var c = $('#clock'); if (!c) return; var f = function () { c.textContent = S.hms(Date.now()) + ' utc'; }; f(); setInterval(f, 1000); }
 
   var W = 14;
   function health(j) {
@@ -410,10 +410,9 @@
       S.forget('stats');
       S.stats().then(function (j) {
         var of = j.openface;
-        lv.classList.toggle('on', !!of);
-        lv.innerHTML = '<i></i><span>' + (of ? 'live' : 'archive offline') + '</span>' + (of ? '<b>· ' + S.num(of.endangered) + ' endangered</b>' : '');
+        if (lv) { lv.classList.toggle('on', !!of); lv.innerHTML = '<i></i><span>' + (of ? 'live' : 'archive offline') + '</span>' + (of ? '<b>· ' + S.num(of.endangered) + ' endangered</b>' : ''); }
         health(j); engine(j);
-      }).catch(function () { lv.classList.remove('on'); lv.innerHTML = '<i></i><span>offline</span>'; health(null); });
+      }).catch(function () { if (lv) { lv.classList.remove('on'); lv.innerHTML = '<i></i><span>offline</span>'; } health(null); });
     }
     pollNow = poll;
     poll(); setInterval(function () { if (!document.hidden) poll(); }, 30000);

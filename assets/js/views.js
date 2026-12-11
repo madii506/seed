@@ -318,9 +318,10 @@
     return p;
   }
   function footer(o) {
-    T.lines(o, ['nothing here is financial advice.',
-      '<span class="dim">seed builds on openface.co\'s public archive and its open-source cli, and is not affiliated with openface, any model\'s makers, the launchpad or hetzner.</span>',
-      '<a target="_blank" rel="noopener" href="https://x.com/seeditfun">x.com/seeditfun</a> <span class="dim">·</span> <a target="_blank" rel="noopener" href="https://github.com/madii506/seed">github</a> <span class="dim">·</span> <a target="_blank" rel="noopener" href="https://openface.co">openface.co</a> <span class="dim">·</span> <a href="/docs">man seed</a>']);
+    T.lines(o, ['<span class="bl">x/</span>        <a target="_blank" rel="noopener" href="https://x.com/seeditfun">x.com/seeditfun ↗</a>',
+      '<span class="bl">code/</span>     <a target="_blank" rel="noopener" href="https://github.com/madii506/seed">github.com/madii506/seed ↗</a>',
+      '<span class="bl">archive/</span>  <a target="_blank" rel="noopener" href="https://openface.co">openface.co ↗</a>',
+      '<span class="bl">docs/</span>     <a href="/docs">man seed</a> <span class="dim">· every rule, every source, how to verify</span>']);
   }
 
   V.home = function (ctx) {
@@ -328,7 +329,7 @@
     motd(o, g);
     var seq = [
       ['seed map', function (x) { return map(x, g); }, 6], ['seed status', status, 8], ['seed top --endangered', function (x) { return top(x, 8); }, 12], ['seed why', why, 11], ['seed how', how, 9],
-      ['seed ladder', ladder, 6], ['seed coins', coinsMini, 4], ['tail -f /var/log/seed', function (x) { return log(x, true); }, 5], ['echo $DISCLAIMER', footer, 4]
+      ['seed ladder', ladder, 6], ['seed coins', coinsMini, 4], ['tail -f /var/log/seed', function (x) { return log(x, true); }, 5], ['ls ~/links', footer, 4]
     ];
     var chain = S.sleep(S.reduced ? 0 : 1500);
     seq.forEach(function (s) {
