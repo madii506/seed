@@ -37,6 +37,7 @@ async function fj(url, opt = {}, ms = 9000) {
   if (!r.ok) { const e = new Error(`${r.status} ${t.slice(0, 200)}`); e.status = r.status; throw e; }
   try { return JSON.parse(t); } catch (e) { return t; }
 }
+const JUP = process.env.SEED_JUP || 'https://lite-api.jup.ag';
 const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 function b58decode(s) {
   if (typeof s !== 'string' || !s || s.length > 90) return null;
@@ -66,6 +67,8 @@ async function cached(key, ms, fn) {
   try { return await p; } catch (e) { if (m && m.v !== undefined) return m.v; throw e; }
 }
 const hits = {};
+// a fresh cached answer costs nothing, so it never counts against a rate limit
+const fresh = (key, ms) => { const m = memo[key]; return !!(m && m.v !== undefined && Date.now() - m.t < ms); };
 function limited(req, key, max, ms) {
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'ip';
   const k = key + ':' + ip, now = Date.now(), h = (hits[k] || []).filter(t => now - t < ms);
@@ -158,7 +161,8 @@ async function chat(req, res, b) {
     .filter(m => m && (m.role === 'user' || m.role === 'assistant')).map(m => ({ role: m.role, content: clean(m.content, 800) })).filter(m => m.content);
   if (!msgs.length || msgs[msgs.length - 1].role !== 'user') return out(res, 400, { error: 'say something' });
   const coin = clean(b.coin, 12);
-  const system = `You are ${id}, an open-weight AI model. On SEED, a memecoin${coin ? ' ($' + coin + ')' : ''} keeps you alive: its trading fees pay servers that seed your weights over BitTorrent so you can never disappear. Answer in plain text, no markdown, at most 110 words. You may be playful about being kept alive by a memecoin, but never give financial advice.`;
+  const system = `You are ${id}, an open-weight AI model. On SEED, a memecoin${coin ? ' ($' + coin + ')' : ''} can keep you online: its trading fees pay servers that seed your weights over BitTorrent. Answer in plain text, no markdown, at most 110 words. You may be playful about being kept alive by a memecoin, but never give financial advice and never invent numbers about yourself.`;
+  if (b.stream) return chatStream(res, token, gw, system, msgs);
   try {
     const r = await fj(GATEWAY + '/chat/completions', {
       method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
@@ -170,6 +174,59 @@ async function chat(req, res, b) {
   } catch (e) {
     return out(res, 502, { error: 'the model did not answer: ' + clean(e.message, 120), model: gw });
   }
+}
+
+// stream the answer as plain text while the gateway writes it; <think> blocks never reach the reader
+async function chatStream(res, token, gw, system, msgs) {
+  let r;
+  try {
+    r = await fetch(GATEWAY + '/chat/completions', {
+      method: 'POST', headers: { ...UA, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ model: gw, messages: [{ role: 'system', content: system }, ...msgs], max_tokens: 420, temperature: 0.7, stream: true }),
+      signal: AbortSignal.timeout(45000),
+    });
+  } catch (e) { return out(res, 502, { error: 'the model did not answer: ' + clean(e.message, 120), model: gw }); }
+  if (!r.ok || !r.body) { const t = await r.text().catch(() => ''); return out(res, 502, { error: 'the model did not answer: ' + clean(r.status + ' ' + t, 120), model: gw }); }
+  res.statusCode = 200;
+  res.setHeader('content-type', 'text/plain; charset=utf-8');
+  res.setHeader('cache-control', 'no-store');
+  res.setHeader('x-seed-model', gw);
+  const dec = new TextDecoder();
+  let buf = '', full = '', sent = 0;
+  const flush = () => {
+    const vis = full.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').replace(/^\s+/, '');
+    if (vis.length > sent) { res.write(vis.slice(sent)); sent = vis.length; }
+  };
+  try {
+    for await (const chunk of r.body) {
+      buf += dec.decode(chunk, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') continue;
+        try { const j = JSON.parse(data); const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content; if (d) { full += d; if (full.length > 2400) break; flush(); } } catch (e) {}
+      }
+    }
+  } catch (e) { if (!sent) res.write('…'); }
+  if (!sent) res.write('…');
+  res.end();
+}
+
+// ---------------------------------------------------------------- a wallet's SOL and a coin's market, for the reader's own checks
+async function balanceOf(address) {
+  const j = await fj(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getBalance', params: [address, { commitment: 'confirmed' }] }) }, 8000);
+  if (!j || !j.result) throw new Error('no balance');
+  return { address, sol: j.result.value / 1e9, slot: j.result.context && j.result.context.slot, at: Date.now() };
+}
+async function market(mint) {
+  const j = await fj(`${JUP}/tokens/v2/search?query=${mint}`, {}, 8000);
+  const t = Array.isArray(j) ? j.find(x => x.id === mint) : null;
+  if (!t) return { mint, listed: false, src: 'jupiter', at: Date.now() };
+  const s = t.stats24h || {};
+  return { mint, listed: true, src: 'jupiter', at: Date.now(), usdPrice: t.usdPrice ?? null, mcap: t.mcap ?? null, fdv: t.fdv ?? null, liquidity: t.liquidity ?? null, holders: t.holderCount ?? null,
+    change24h: s.priceChange ?? null, volume24h: (Number(s.buyVolume) || 0) + (Number(s.sellVolume) || 0) || null, graduated: !!t.graduatedPool, launchpad: t.launchpad || null };
 }
 
 // ---------------------------------------------------------------- prices
@@ -569,7 +626,9 @@ module.exports = async (req, res) => {
       res.statusCode = 302; res.setHeader('location', c.logo); res.setHeader('cache-control', 'public, max-age=3600'); return res.end();
     }
     if (a === 'sig') { const sig = clean(u.searchParams.get('sig'), 100); if (!isSig(sig)) return out(res, 400, { error: 'bad signature' }); return out(res, 200, await pump.sigStatus({ rpc: RPC, sig })); }
-    if (a === 'health') { if (limited(req, 'health', 8, 60000)) return out(res, 429, { error: 'slow down' }); return out(res, 200, await cached('health', 15000, upstreams), 'public, s-maxage=15'); }
+    if (a === 'balance') { const ad = clean(u.searchParams.get('address'), 64); if (!isPubkey(ad)) return out(res, 400, { error: 'bad address' }); if (!fresh('bal:' + ad, 10000) && limited(req, 'bal', 30, 60000)) return out(res, 429, { error: 'slow down' }); return out(res, 200, await cached('bal:' + ad, 10000, () => balanceOf(ad)), 'no-store'); }
+    if (a === 'market') { const m = clean(u.searchParams.get('mint'), 64); if (!isPubkey(m)) return out(res, 400, { error: 'bad mint' }); if (!fresh('mkt:' + m, 30000) && limited(req, 'mkt', 30, 60000)) return out(res, 429, { error: 'slow down' }); return out(res, 200, await cached('mkt:' + m, 30000, () => market(m)), 'public, s-maxage=30'); }
+    if (a === 'health') { if (!fresh('health', 15000) && limited(req, 'health', 8, 60000)) return out(res, 429, { error: 'slow down' }); return out(res, 200, await cached('health', 15000, upstreams), 'public, s-maxage=15'); }
     if (a === 'cloudinit') return out(res, 200, { text: hetzner.cloudInit({ repo: 'org/model', site: host || 'seed.site', node: 'seed-xxxxxxxx-1', key: '<per-node key>', volumeId: 123 }) }, 'public, s-maxage=3600');
     if (req.method !== 'POST' && a !== 'tick') return out(res, 405, { error: 'use POST' });
     if (a === 'prepare') return prepare(req, res, host);
