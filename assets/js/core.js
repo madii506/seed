@@ -20,6 +20,20 @@
       });
     });
   };
+  // POST and read the answer as it arrives; falls back to a JSON reply
+  S.stream = function (a, body, onText) {
+    return fetch('/api/seed?a=' + encodeURIComponent(a), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) {
+      var ct = r.headers.get('content-type') || '';
+      if (!r.ok || ct.indexOf('json') >= 0 || !r.body || !r.body.getReader) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (!r.ok) { var e = new Error(j.error || ('error ' + r.status)); e.status = r.status; throw e; }
+          var t = j.reply || ''; onText(t, t); return t;
+        });
+      }
+      var rd = r.body.getReader(), dec = new TextDecoder(), all = '';
+      return (function pump() { return rd.read().then(function (x) { if (x.done) return all; var t = dec.decode(x.value, { stream: true }); all += t; onText(t, all); return pump(); }); })();
+    });
+  };
   var memo = {};
   S.once = function (key, ms, fn) { var m = memo[key]; if (m && Date.now() - m.t < ms) return m.p; var p = fn(); memo[key] = { t: Date.now(), p: p }; p.catch(function () { delete memo[key]; }); return p; };
   S.forget = function (key) { delete memo[key]; };
@@ -91,6 +105,21 @@
     return crypto.subtle.digest('SHA-256', buf).then(function (h) { return MW.b58(new Uint8Array(h)); });
   };
   S.isKey = function (s) { try { return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s) && MW.unb58(s).length === 32; } catch (e) { return false; } };
+
+  // fzf-like score: every query letter in order, extra for runs and word starts; returns [score, positions] or null
+  S.fuzzy = function (q, s) {
+    q = String(q || '').toLowerCase(); var t = String(s || '').toLowerCase();
+    if (!q) return [1, []];
+    var i = 0, j = 0, sc = 0, run = 0, pos = [];
+    while (i < q.length && j < t.length) {
+      if (q[i] === t[j]) { run++; sc += 1 + run * 2 + (j === 0 || /[\/\-_.\s$]/.test(t[j - 1]) ? 6 : 0); pos.push(j); i++; } else run = 0;
+      j++;
+    }
+    if (i < q.length) return null;
+    return [sc - pos[0] * 0.15 - t.length * 0.02 + (t.indexOf(q) === 0 ? 20 : t.indexOf(q) > 0 ? 8 : 0), pos];
+  };
+  S.mark = function (s, pos) { var set = {}; (pos || []).forEach(function (p) { set[p] = 1; }); var o = ''; for (var i = 0; i < s.length; i++) o += set[i] ? '<b>' + esc(s[i]) + '</b>' : esc(s[i]); return o; };
+  S.usd = function (x) { x = Number(x); if (!isFinite(x)) return '—'; if (x >= 1e9) return '$' + (x / 1e9).toFixed(2) + 'B'; if (x >= 1e6) return '$' + (x / 1e6).toFixed(2) + 'M'; if (x >= 1e3) return '$' + (x / 1e3).toFixed(1) + 'K'; if (x >= 1) return '$' + x.toFixed(2); return '$' + x.toPrecision(3); };
 
   // ------------------------------------------------------------ ascii art
   S.LOGO = [

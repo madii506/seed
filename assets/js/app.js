@@ -43,6 +43,8 @@
     screen.scrollTop = screen.scrollHeight;
   }
   T.stick = function () { stick(); };
+  // a click inside a page (a suggestion, a button) that adds output should follow it down
+  T.stickOn = function () { STICK = true; };
   T.clear = function () { teardown(); screen.innerHTML = ''; screen.scrollTop = 0; };
   function typeInto(el, text) {
     if (S.reduced) { el.textContent = text; return Promise.resolve(); }
@@ -58,7 +60,7 @@
     o = o || {};
     var el = document.createElement('div'); el.className = 'blk' + (o.cls ? ' ' + o.cls : '');
     var cl = document.createElement('div'); cl.className = 'cl';
-    cl.innerHTML = (o.bare ? '' : ps1Html(o.cwd || CWD)) + '<span class="c"></span>';
+    cl.innerHTML = (o.bare ? '' : '<span class="rt">' + (o.lazy ? '' : S.hms(Date.now())) + '</span>' + ps1Html(o.cwd || CWD)) + '<span class="c"></span>';
     var c = cl.lastChild, out = document.createElement('div'); out.className = 'out';
     el.appendChild(cl); el.appendChild(out);
     (o.into || screen).appendChild(el);
@@ -71,7 +73,7 @@
   };
   // a lazy block types its command when it scrolls into view, then renders
   T.wake = function (b, render) {
-    var g = gen; b.cl.style.visibility = '';
+    var g = gen; b.cl.style.visibility = ''; var rt = b.cl.querySelector('.rt'); if (rt) rt.textContent = S.hms(Date.now());
     var cur = document.createElement('span'); cur.className = 'cur'; b.cl.appendChild(cur);
     return typeInto(b.c, b.el.__cmd).then(function () {
       cur.remove(); if (g !== gen) return;
@@ -159,6 +161,7 @@
     if (p === '/launch') return 'seed launch' + (qs.get('model') ? ' ' + qs.get('model') : '');
     if (p === '/coins') return 'seed coins';
     var m = /^\/coin\/([1-9A-HJ-NP-Za-km-z]{32,44})$/.exec(p); if (m) return 'seed coin ' + m[1];
+    var md = /^\/model\/(.+)$/.exec(p); if (md) { try { return 'seed model ' + decodeURIComponent(md[1]); } catch (e) { return 'seed model ' + md[1]; } }
     if (p === '/engine') return 'seed engine';
     if (p === '/chat') return 'seed chat' + (qs.get('model') ? ' ' + qs.get('model') : '');
     if (p === '/docs') return 'man seed';
@@ -178,16 +181,17 @@
       row('seed', 'home: what SEED is and the archive right now'), row('archive [grep]', 'every open model in the archive, live from openface.co'),
       row('launch [org/model]', 'adopt a model with a coin: two signatures in your wallet'), row('coins', 'every coin and the model it keeps alive'),
       row('coin <$TICKER|mint>', 'one coin: fees, vault, nodes, health'), row('engine', 'the servers, the rules, the prices, the ledger'),
-      row('chat [org/model]', 'talk to a hosted copy of a model'), row('man seed', 'the docs'), '',
+      row('chat [org/model]', 'talk to a hosted copy of a model'), row('man seed', 'the docs'),
+      row('model <org/model>', 'a model\'s own page: swarm, slices, files, how to seed it'), '',
       '  <span class="hi">tools</span>',
-      row('status', 'the archive and SEED right now'), row('map', 'every model in the archive as one cell'), row('top', 'the biggest endangered models with no coin'),
-      row('model <org/model>', 'one model: size, seeders, magnet link, pull command'), row('pull <org/model>', 'the command to seed a model yourself'),
+      row('status', 'the archive and SEED right now'), row('map', 'every model in the archive as one cell'), row('insights', 'what the archive numbers add up to'),
+      row('top', 'the biggest endangered models with no coin'), row('info <org/model>', 'a quick look at one model, inline'), row('pull <org/model>', 'the command to seed a model yourself'),
       row('how · why · ladder', 'how a coin keeps its model alive'), row('log', 'the live event log'),
       row('verify <$TICKER|mint>', 'check a coin against the chain, step by step'), row('vault <mint>', 'derive a coin\'s vault in your browser'),
       row('api · cloudinit', 'the endpoints, and what every node runs'), row('doctor', 'is every upstream answering right now'),
       row('whoami · connect', 'your wallet'), row('ping · neofetch · history', 'the usual, and clear'), '',
       '  <span class="hi">keys</span>',
-      '    <span class="dim">1-7 pages · / focus the prompt · tab completes · ↑ ↓ history · ctrl+l clears · esc leaves the chat</span>'
+      '    <span class="dim">ctrl+k finds anything · 1-7 pages · / focus the prompt · tab or → completes · ↑ ↓ history · ctrl+l clears · esc leaves the chat</span>'
     ]);
   } });
   T.def('clear', { alias: ['cls', 'reset'], run: function () { T.clear(); } });
@@ -319,7 +323,7 @@
       var href = t.getAttribute('href');
       if (!href || t.target === '_blank' || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
       if (href === '#') { e.preventDefault(); return; }
-      if (href.charAt(0) !== '/' || /^\/(api|assets)\//.test(href) || /\.\w{2,4}$/.test(href.split('?')[0])) return;
+      if (href.charAt(0) !== '/' || /^\/(api|assets)\//.test(href) || (!/^\/model\//.test(href) && /\.\w{2,4}$/.test(href.split('?')[0]))) return;
       e.preventDefault(); if (href.indexOf('#') > 0) S.wantHash = href.split('#')[1]; T.go(href.split('#')[0]);
     });
     window.addEventListener('popstate', function () { T.exec(routeOf(location), { typed: false, push: false }); });
@@ -331,15 +335,62 @@
       input.focus({ preventScroll: true });
     });
     document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); T.find(); return; }
       var tag = (document.activeElement || {}).tagName || '';
       var typing = /INPUT|TEXTAREA|SELECT/.test(tag) || (document.activeElement && document.activeElement.isContentEditable);
       if (e.key === 'Escape') { closeDrawer(); var mw = $('#mw'); if (mw) return; }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey || $('#mw')) return;
+      if (typing || e.metaKey || e.ctrlKey || e.altKey || $('#mw') || $('#pal')) return;
       if (/^[1-7]$/.test(e.key)) { e.preventDefault(); var r = ROUTES[Number(e.key) - 1]; T.go(r.path); return; }
       if (e.key === '/' || e.key === ':') { e.preventDefault(); input.focus(); return; }
       if (e.key.length === 1 && /\S/.test(e.key)) input.focus();
     });
   }
+
+  // ------------------------------------------------------------ finder: fzf for pages, commands, models and coins
+  var PAGES = [['home', 'seed', 'what seed is, the archive map, live status'], ['archive', 'seed archive', 'every open model on openface.co'], ['launch', 'seed launch', 'adopt a model with a coin'],
+    ['coins', 'seed coins', 'every coin and its model'], ['engine', 'seed engine', 'servers, rules, prices, upstreams'], ['chat', 'seed chat', 'talk to a hosted copy of a model'], ['docs', 'man seed', 'every rule, every source, how to verify']];
+  var TOOLS = [['status', 'the archive and seed right now'], ['map', 'every model as one cell'], ['insights', 'what the archive numbers add up to'], ['top', 'the biggest endangered models with no coin'],
+    ['why', 'why an open model can disappear'], ['how', 'how a coin keeps its model online'], ['ladder', 'openface\'s three tiers'], ['log', 'the live event log'], ['doctor', 'is every upstream answering'],
+    ['verify', 'check a coin against the chain'], ['vault', 'derive a coin\'s vault in your browser'], ['api', 'every endpoint'], ['cloudinit', 'what every node runs'], ['price', 'the SOL price the engine uses'],
+    ['info', 'a quick look at one model'], ['ping', 'round trip to seed\'s api'], ['neofetch', 'seed, at a glance'], ['whoami', 'your wallet'], ['connect', 'connect a wallet'], ['history', 'what you typed'], ['help', 'every command']];
+  T.find = function () {
+    if ($('#pal')) { closeFind(); return; }
+    var el = document.createElement('div'); el.id = 'pal'; el.className = 'pal';
+    el.innerHTML = '<div class="pal-card" role="dialog" aria-label="find"><div class="pal-top"><span class="gg">find ›</span><input id="palq" placeholder="a model, a coin, a page or a command" autocomplete="off" spellcheck="false" aria-label="find"><span class="dim">esc</span></div><div class="pal-list" id="pall" role="listbox"></div><div class="pal-foot"><span id="palc" class="dim"></span><span class="dim">↑ ↓ move · enter open · ctrl+k</span></div></div>';
+    document.body.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('on'); });
+    var q = $('#palq'), list = $('#pall'), sel = 0, shown = [];
+    var all = PAGES.map(function (p) { return { k: 'page', t: p[0], s: p[2], run: p[1] }; }).concat(TOOLS.map(function (t) { return { k: 'cmd', t: t[0], s: t[1], run: t[0] }; }));
+    Promise.all([S.models().catch(function () { return []; }), S.coins().catch(function () { return []; })]).then(function (r) {
+      if (!el.isConnected) return;
+      all = all.concat(r[1].map(function (c) { return { k: 'coin', t: '$' + c.symbol, s: c.model.id + ' · ' + c.nodes + ' nodes', run: 'seed coin ' + c.mint }; }),
+        r[0].map(function (m) { var h = S.H[m.health] || S.H.endangered; var rest = ' · ' + S.bytes(m.size) + ' · ' + m.seeders + ' seeder' + (m.seeders === 1 ? '' : 's') + (m.coin ? ' · $' + m.coin.symbol : '');
+          return { k: 'model', t: m.id, s: h.g + ' ' + h.t + rest, sh: '<span class="' + h.c + '">' + h.g + ' ' + h.t + '</span>' + esc(rest), h: h.c, run: 'seed model ' + m.id }; }));
+      draw();
+    });
+    function draw() {
+      var v = q.value.trim();
+      shown = all.map(function (it) { var f = S.fuzzy(v, it.t), g2 = !f && v.length > 2 ? S.fuzzy(v, it.s) : null; if (g2) f = [g2[0] - 30, []]; return f ? { it: it, sc: f[0] + (it.k === 'page' ? 6 : it.k === 'cmd' ? 3 : 0), pos: f[1] } : null; })
+        .filter(Boolean).sort(function (a, b) { return b.sc - a.sc; }).slice(0, 60);
+      if (sel >= shown.length) sel = Math.max(0, shown.length - 1);
+      list.innerHTML = shown.map(function (x, i) { return '<div class="pal-row' + (i === sel ? ' on' : '') + '" data-i="' + i + '" role="option"><span class="k ' + x.it.k + '">' + x.it.k + '</span><span class="t' + (x.it.h ? ' ' + x.it.h : '') + '">' + S.mark(x.it.t, x.pos) + '</span><span class="s">' + (x.it.sh || esc(x.it.s)) + '</span></div>'; }).join('') || '<div class="pal-row dim">nothing matches</div>';
+      $('#palc').textContent = shown.length + ' of ' + all.length;
+      var on = list.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+    }
+    function pick(i) { var x = shown[i]; if (!x) return; closeFind(); T.exec(x.it.run, { typed: true }); }
+    q.addEventListener('input', function () { sel = 0; draw(); });
+    q.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(shown.length - 1, sel + 1); draw(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+      else if (e.key === 'Enter') { e.preventDefault(); pick(sel); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+    });
+    list.addEventListener('mousemove', function (e) { var r = e.target.closest('.pal-row[data-i]'); if (r && +r.getAttribute('data-i') !== sel) { sel = +r.getAttribute('data-i'); $$('.pal-row', list).forEach(function (x) { x.classList.toggle('on', +x.getAttribute('data-i') === sel); }); } });
+    list.addEventListener('click', function (e) { var r = e.target.closest('.pal-row[data-i]'); if (r) pick(+r.getAttribute('data-i')); });
+    el.addEventListener('mousedown', function (e) { if (e.target === el) closeFind(); });
+    draw(); q.focus();
+  };
+  function closeFind() { var el = $('#pal'); if (!el) return; el.remove(); if (input && matchMedia('(pointer:fine)').matches) input.focus({ preventScroll: true }); }
 
   // ------------------------------------------------------------ nav + sidebar
   function setNav(k) {
@@ -353,7 +404,7 @@
   }
   function clock() { var c = $('#clock'); if (!c) return; var f = function () { c.textContent = S.hms(Date.now()) + ' utc'; }; f(); setInterval(f, 1000); }
 
-  var W = 14;
+  var W = 14, SEEN = [];
   function health(j) {
     var el = $('#health'), of = j && j.openface;
     if (!of) { el.innerHTML = '<div class="dim">openface.co is not answering. retrying every 30 s.</div>'; return; }
@@ -361,7 +412,8 @@
     var rows = [['▲ endangered', 'e', of.endangered], ['◆ vulnerable', 'v', of.vulnerable], ['● immortal', 'i', of.immortal]];
     var fresh = !el.querySelector('.meter');
     el.innerHTML = rows.map(function (r) { return '<div class="meter"><span class="' + r[1] + '">' + r[0] + '</span><span class="mb bar ' + r[1] + '" data-n="' + S.fill(r[2], tot, W) + '">' + S.blocks(fresh ? 0 : S.fill(r[2], tot, W), W) + '</span><span class="mn">' + S.num(r[2]) + '</span></div>'; }).join('') +
-      '<div class="sline"><span>seeders online</span><b>' + S.num(of.seeders) + '</b></div><div class="sline"><span>verified weights</span><b>' + S.bytes(of.verifiedBytes) + '</b></div>';
+      '<div class="sline"><span>seeders online</span><b>' + S.num(of.seeders) + '</b></div><div class="sline"><span>verified weights</span><b>' + S.bytes(of.verifiedBytes) + '</b></div>' +
+      (SEEN.length > 1 ? '<div class="sline" title="seeders online, read every 30 s since you opened seed"><span>this visit</span><b><span class="spark">' + S.spark(SEEN.map(function (x) { return x[1]; }), 12) + '</span> ' + (function (d) { return '<span class="' + (d > 0 ? 'gg' : d < 0 ? 'co' : 'dim') + '">' + (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d) + '</span>'; })(SEEN[SEEN.length - 1][1] - SEEN[0][1]) + '</b></div>' : '');
     if (fresh) $$('.mb', el).forEach(function (b) { S.grow(b, Number(b.getAttribute('data-n')), W, 34); });
     $('#hAt').textContent = S.hms(Date.now());
   }
@@ -376,14 +428,18 @@
     var nc = $('#nCoins'); if (nc) nc.textContent = S.num(j.seed.coins);
   }
   var WL = [], wk = 0;
+  var LASTM = null;
   function watch() {
     var el = $('#watch');
     S.models().then(function (ms) {
+      var now = {}; ms.forEach(function (m) { now[m.id] = m.seeders + '/' + m.health; });
+      if (LASTM) { var ch = ms.filter(function (m) { return LASTM[m.id] != null && LASTM[m.id] !== now[m.id]; }); if (ch.length) document.dispatchEvent(new CustomEvent('models-diff', { detail: ch })); }
+      LASTM = now;
       var na = $('#nArch'); if (na) na.textContent = S.num(ms.length);
       var nch = $('#nChat'); if (nch) nch.textContent = ms.filter(function (m) { return m.chat; }).length + ' ✦';
       WL = ms.filter(function (m) { return m.health === 'endangered' && !m.coin; }).sort(function (a, b) { return b.size - a.size; }).slice(0, 6);
       if (!WL.length) { el.innerHTML = '<div class="dim">every endangered model has a coin</div>'; return; }
-      el.innerHTML = WL.map(function (m) { var gb = m.size / 1e9; return '<a href="#" data-run="model ' + esc(m.id) + '" title="' + esc(m.id) + '"><span class="e">▲</span><span class="nm">' + esc(S.splitId(m.id)[1]) + '</span><span class="s">' + (gb >= 1000 ? (gb / 1000).toFixed(1) + 'T' : Math.round(gb) + 'G') + ' · ' + m.seeders + ' seed</span></a>'; }).join('');
+      el.innerHTML = WL.map(function (m) { var gb = m.size / 1e9; return '<a href="/model/' + esc(m.id) + '" title="' + esc(m.id) + '"><span class="e">▲</span><span class="nm">' + esc(S.splitId(m.id)[1]) + '</span><span class="s">' + (gb >= 1000 ? (gb / 1000).toFixed(1) + 'T' : Math.round(gb) + 'G') + ' · ' + m.seeders + ' seed</span></a>'; }).join('');
     }).catch(function () { el.innerHTML = '<div class="dim">the archive did not answer</div>'; });
   }
   function wallet() {
@@ -392,12 +448,20 @@
       var a = window.MW && MW.address;
       btn.textContent = a ? '◉ ' + S.short(a, 4, 4) : 'connect';
       btn.classList.toggle('g', !a);
-      el.innerHTML = a ? '<div><span class="gg">◉</span> ' + esc(MW.name || 'wallet') + '</div><div class="ad copy" data-copy="' + esc(a) + '" title="copy">' + esc(S.short(a, 6, 6)) + '</div><div class="acts"><a class="b" target="_blank" rel="noopener" href="https://solscan.io/account/' + esc(a) + '">solscan ↗</a><button class="b co" data-act="disconnect">disconnect</button></div>'
+      el.innerHTML = a ? '<div><span class="gg">◉</span> ' + esc(MW.name || 'wallet') + '</div><div class="ad copy" data-copy="' + esc(a) + '" title="copy">' + esc(S.short(a, 6, 6)) + '</div><div class="sline"><span>balance</span><b id="walBal">reading…</b></div><div class="acts"><a class="b" target="_blank" rel="noopener" href="https://solscan.io/account/' + esc(a) + '">solscan ↗</a><button class="b co" data-act="disconnect">disconnect</button></div>'
         : '<div class="dim">no wallet connected</div><div class="acts"><button class="b g" data-act="connect">connect</button></div>';
+      if (!a) { S.walletSol = null; S.walletSolFor = null; }
       document.dispatchEvent(new CustomEvent('wallet'));
+      if (a) bal();
+    }
+    function bal() {
+      var a = window.MW && MW.address; if (!a) return;
+      S.api('balance', { address: a }).then(function (j) { S.walletSol = j.sol; S.walletSolFor = a; var b = $('#walBal'); if (b && MW.address === a) b.textContent = S.sol(j.sol); document.dispatchEvent(new CustomEvent('balance')); })
+        .catch(function () { var b = $('#walBal'); if (b) b.textContent = '—'; });
     }
     btn.addEventListener('click', function () { if (!window.MW) return; if (!MW.address) MW.picker(); else T.exec('whoami', { typed: true }); });
     if (window.MW) MW.on(paint);
+    setInterval(function () { if (!document.hidden) bal(); }, 60000);
     paint();
   }
   var lastPoll = 0;
@@ -410,6 +474,7 @@
       S.forget('stats');
       S.stats().then(function (j) {
         var of = j.openface;
+        if (of) { SEEN.push([Date.now(), of.seeders]); SEEN = SEEN.slice(-120); }
         if (lv) { lv.classList.toggle('on', !!of); lv.innerHTML = '<i></i><span>' + (of ? 'live' : 'archive offline') + '</span>' + (of ? '<b>· ' + S.num(of.endangered) + ' endangered</b>' : ''); }
         health(j); engine(j);
       }).catch(function () { if (lv) { lv.classList.remove('on'); lv.innerHTML = '<i></i><span>offline</span>'; } health(null); });
@@ -433,7 +498,7 @@
     var ok = '<span class="ok">[ ok ]</span> ', steps = [
       function () { T.line(o, '<span class="cr">SEED</span> <span class="dim">tty1 · tokens that keep AI alive</span>'); },
       function () { T.line(o, ok + 'mounting /archive from openface.co'); },
-      function () { return st.then(function (j) { var of = j && j.openface; T.line(o, of ? ok + S.num(of.repos) + ' repos · ' + S.bytes(of.verifiedBytes) + ' of weights verified' : '<span class="am">[warn]</span> the archive is not answering yet'); if (of) T.line(o, ok + 'swarm: ' + S.num(of.seeders) + ' seeders · <span class="e">' + S.num(of.endangered) + ' models endangered</span>'); }); },
+      function () { return st.then(function (j) { var of = j && j.openface; T.line(o, of ? ok + S.num(of.repos) + ' repos · ' + S.bytes(of.verifiedBytes) + ' of weights verified' : '<span class="am">[warn]</span> the archive is not answering yet'); if (of) T.line(o, ok + 'swarm: ' + S.num(of.seeders) + ' seeders · <span class="e">' + S.num(of.endangered) + ' repos endangered</span>'); }); },
       function () { T.line(o, ok + 'wallet standard: ' + (window.MW ? MW.found.size : 0) + ' wallet' + (window.MW && MW.found.size === 1 ? '' : 's') + ' in this browser'); },
       function () { return st.then(function (j) { T.line(o, ok + 'seed engine: ' + (j && j.engine && j.engine.on ? 'on' : 'standing by')); }); },
       function () { T.line(o, '<span class="gg">&gt;</span> starting seedsh'); }
@@ -446,6 +511,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     screen = $('#screen');
     prompt(); clicks(); drawer(); clock(); wallet(); live(); T.cwd('~');
+    var pb = $('#pbtn'); if (pb) pb.addEventListener('click', function () { T.find(); });
     var first = routeOf(location);
     boot().then(function () { T.exec(first, { typed: true, push: false }); });
   });

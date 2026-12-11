@@ -108,7 +108,7 @@
       q('#sumKv').innerHTML = (m ? kv('model', '<span class="hi">' + esc(m.id) + '</span>') + kv('now', S.hchip(m.health) + ' ' + m.full + ' full seeders') + kv('size', S.bytes(m.size) + ' → ' + gb + ' GB disk per node') + kv('to immortal', Math.max(0, 10 - m.full) + ' more full seeders') : kv('model', '<span class="dim">pick one</span>')) +
         kv('coin', sym ? '<span class="cr">$' + esc(sym.toUpperCase()) + '</span> · ' + esc(q('#name').value) : '<span class="dim">—</span>') +
         kv('fees', '100% of the creator fee → the vault') + kv('vault', extra && extra.vault ? '<span class="copy" data-copy="' + esc(extra.vault) + '">' + esc(S.short(extra.vault, 6, 6)) + '</span>' : '<span class="dim">derived when you launch</span>') +
-        kv('wallet', window.MW && MW.address ? esc(S.short(MW.address, 6, 6)) : '<span class="dim">not connected</span>');
+        kv('wallet', window.MW && MW.address ? esc(S.short(MW.address, 6, 6)) + (S.walletSolFor === MW.address && S.walletSol != null ? ' <span class="dim">·</span> ' + S.sol(S.walletSol) : '') : '<span class="dim">not connected</span>');
       q('#sumCost').innerHTML = cost ? 'one node for this model costs about <span class="hi">' + S.eur(cost.monthly) + ' a month</span> on hetzner, priced live. it starts when the vault can prepay 30 days.' : (m ? 'node prices show here once the engine has read hetzner\'s live price list.' : '');
     }
     function problems() {
@@ -119,6 +119,7 @@
       if (!q('#name').value.trim()) p.push('name your coin');
       if (!/^[A-Za-z0-9$._-]{1,10}$/.test(q('#sym').value.trim())) p.push('a ticker of 1 to 10 letters or digits');
       var b = Number(q('#buy').value); if (!(b >= 0 && b <= 5)) p.push('a first buy between 0 and 5 SOL');
+      if (window.MW && MW.address && S.walletSolFor === MW.address && S.walletSol != null && b > 0 && S.walletSol < b) p.push('more SOL than the first buy: your wallet holds ' + S.sol(S.walletSol));
       if (!(window.MW && MW.address)) p.push('connect a wallet');
       return p;
     }
@@ -240,6 +241,7 @@
     q('#conn').addEventListener('click', function () { if (!window.MW) return; if (!MW.address) MW.picker(); else T.exec('whoami', { typed: true }); });
     q('#go').addEventListener('click', launch);
     T.listen(document, 'wallet', function () { summary(); check(); });
+    T.listen(document, 'balance', function () { summary(); check(); });
     (document.fonts && document.fonts.load ? document.fonts.load('80px SilkB') : Promise.resolve()).then(draw, draw);
     summary(); check();
     S.stats().then(function (j) {

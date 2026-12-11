@@ -57,7 +57,7 @@
         kv('seed it', '<span class="gg copy" data-copy="' + esc(m.pull) + '">' + esc(m.pull) + '</span>') +
         (m.magnet ? kv('magnet', '<span class="copy" data-copy="' + esc(m.magnet) + '">copy the magnet link</span>') : '') + '</div>' +
         '<div class="gap"></div><div class="acts">' + (m.coin ? '<a class="b g" href="/coin/' + m.coin.mint + '">open $' + esc(m.coin.symbol) + '</a>' : '<a class="b g" href="/launch?model=' + enc(m.id) + '">adopt with a coin</a>') +
-        (m.chat ? '<a class="b" href="/chat?model=' + enc(m.id) + '">talk to it</a>' : '') + '<a class="b" target="_blank" rel="noopener" href="https://openface.co">openface.co ↗</a></div>' +
+        '<a class="b" href="/model/' + esc(m.id) + '">open its page</a>' + (m.chat ? '<a class="b" href="/chat?model=' + enc(m.id) + '">talk to it</a>' : '') + '<a class="b" target="_blank" rel="noopener" href="https://openface.co">openface.co ↗</a></div>' +
         '<div class="note">peers counted by openface\'s tracker, updated ' + (m.updated ? S.ago(Date.parse(m.updated)) : 'recently') + '.</div>');
     });
   }
@@ -160,6 +160,13 @@
       var info = T.line(o, '<span class="dim">› ' + S.num(ms.length) + ' models · point at a cell</span>');
       T.line(o, '<span class="e">■ endangered ' + S.num(c.endangered) + '</span>   <span class="v">■ vulnerable ' + S.num(c.vulnerable) + '</span>   <span class="i">■ immortal ' + S.num(c.immortal) + '</span>   <span class="cr">▣ has a coin ' + S.num(coins) + '</span>   <span class="dim">darker = no full seeder right now</span>');
       var det = T.html(o, '<div class="mapdet"></div>');
+      T.listen(document, 'models-diff', function (e) {
+        (e.detail || []).forEach(function (m) {
+          var i = list.findIndex(function (x) { return x.id === m.id; }), c = box.children[i]; if (!c) return;
+          list[i] = m; c.className = (S.H[m.health] || S.H.endangered).c + (m.coin ? ' coin' : '') + (m.full === 0 ? ' z' : ''); void c.offsetWidth; c.classList.add('flash');
+        });
+        info.innerHTML = '<span class="dim">› openface.co reported ' + (e.detail || []).length + ' change' + ((e.detail || []).length === 1 ? '' : 's') + ' at ' + S.hms(Date.now()) + '. they flashed.</span>';
+      });
       function say(m) { info.innerHTML = '› ' + S.hchip(m.health) + ' <span class="hi">' + S.idHtml(m.id) + '</span> <span class="dim">· ' + S.bytes(m.size) + ' · ' + m.full + ' of 10 full seeders · ' + esc(m.license) + ' · ' + (m.coin ? '</span><span class="cr">$' + esc(m.coin.symbol) + '</span>' : 'no coin yet</span>'); }
       box.addEventListener('mouseover', function (e) { var t = e.target.closest('i[data-i]'); if (t) say(list[+t.getAttribute('data-i')]); });
       box.addEventListener('click', function (e) {
@@ -169,6 +176,35 @@
         var l = T.line(det, ''), st = T.spin(l, 'reading ' + esc(m.id));
         modelDetail(m.id).then(function (h) { st(); det.innerHTML = h; }).catch(function (er) { st(); det.innerHTML = '<div class="l co">' + esc(er.message) + '</div>'; });
       });
+    });
+  }
+  function insights(o) {
+    var l0 = T.line(o, ''), stop = T.spin(l0, 'adding up the archive');
+    return Promise.all([S.models(), S.stats().catch(function () { return {}; })]).then(function (r) {
+      stop(); l0.remove();
+      var ms = r[0], of = r[1].openface, sum = function (a) { return a.reduce(function (t, m) { return t + (m.size || 0); }, 0); };
+      var en = ms.filter(function (m) { return m.health === 'endangered'; }), zero = ms.filter(function (m) { return m.seeders === 0; });
+      var bigEn = en.filter(function (m) { return m.size >= 100e9; }), top1 = en.slice().sort(function (a, b) { return b.size - a.size; })[0];
+      T.line(o, '<span class="cmt">added up in your browser from openface.co\'s live list of ' + S.num(ms.length) + ' models · <a target="_blank" rel="noopener" href="/api/seed?a=models">the list ↗</a></span>');
+      T.html(o, '<div class="ins">' +
+        '<div><b class="e">' + S.bytes(sum(en)) + '</b><span>of open weights sit in ' + S.num(en.length) + ' endangered models</span></div>' +
+        '<div><b class="e">' + S.num(zero.length) + '</b><span>models with no seeder online at all · ' + S.bytes(sum(zero)) + '</span></div>' +
+        '<div><b class="v">' + S.num(bigEn.length) + '</b><span>endangered models over 100 GB</span></div>' +
+        '<div><b>' + (top1 ? S.bytes(top1.size) : '—') + '</b><span>biggest endangered: ' + (top1 ? '<a href="/model/' + esc(top1.id) + '">' + esc(S.splitId(top1.id)[1]) + '</a>' : '—') + '</span></div></div>');
+      var org = {}; en.forEach(function (m) { var k = S.splitId(m.id)[0] || '?'; org[k] = org[k] || { n: 0, size: 0 }; org[k].n++; org[k].size += m.size; });
+      var orgs = Object.keys(org).map(function (k) { return [k, org[k].n, org[k].size]; }).sort(function (a, b) { return b[1] - a[1] || b[2] - a[2]; }).slice(0, 6);
+      var lic = {}; ms.forEach(function (m) { var k = String(m.license || 'unknown').toLowerCase(); lic[k] = (lic[k] || 0) + 1; });
+      var lics = Object.keys(lic).map(function (k) { return [k, lic[k]]; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 6);
+      var B = [['under 10 GB', 0, 10e9], ['10-100 GB', 10e9, 100e9], ['100-500 GB', 100e9, 500e9], ['500 GB-1 TB', 500e9, 1e12], ['over 1 TB', 1e12, Infinity]];
+      var sizes = B.map(function (b) { var inb = ms.filter(function (m) { return m.size >= b[1] && m.size < b[2]; }); return [b[0], inb.length, inb.filter(function (m) { return m.health === 'endangered'; }).length]; });
+      var W = innerWidth < 700 ? 10 : 18;
+      var chart = function (title, rows, max, cls, fmt) { return '<div><div class="dim" style="margin-bottom:5px">' + title + '</div><div class="chart">' + rows.map(function (x) { return '<span class="lb">' + x[0] + '</span><span class="bar ' + cls + '">' + S.bar(x[1], max, W) + '</span><span class="n">' + fmt(x) + '</span>'; }).join('') + '</div></div>'; };
+      T.html(o, '<div class="grid3" style="margin-top:14px">' +
+        chart('makers with the most endangered models', orgs.map(function (x) { return ['<a href="/archive?q=' + enc(x[0]) + '">' + esc(x[0]) + '</a>', x[1], x[2]]; }), orgs.length ? orgs[0][1] : 1, 'e', function (x) { return x[1] + ' <span class="dim">· ' + S.bytes(x[2]) + '</span>'; }) +
+        chart('licenses across the archive', lics.map(function (x) { return [esc(x[0]), x[1]]; }), lics.length ? lics[0][1] : 1, 'i', function (x) { return S.num(x[1]); }) +
+        chart('sizes, and how many are endangered', sizes, Math.max.apply(null, sizes.map(function (x) { return x[1]; })) || 1, 'v', function (x) { return x[1] + ' <span class="e">· ' + x[2] + ' ▲</span>'; }) +
+        '</div>');
+      if (of) T.line(o, '<span class="dim">openface counts ' + S.num(of.repos) + ' repos in all, models and datasets; these numbers cover the ' + S.num(ms.length) + ' models seed lists.</span>');
     });
   }
   function why(o) {
@@ -328,7 +364,7 @@
     var o = ctx.out, g = ctx.gen;
     motd(o, g);
     var seq = [
-      ['seed map', function (x) { return map(x, g); }, 6], ['seed status', status, 8], ['seed top --endangered', function (x) { return top(x, 8); }, 12], ['seed why', why, 11], ['seed how', how, 9],
+      ['seed map', function (x) { return map(x, g); }, 6], ['seed insights', insights, 12], ['seed status', status, 8], ['seed top --endangered', function (x) { return top(x, 8); }, 12], ['seed why', why, 11], ['seed how', how, 9],
       ['seed ladder', ladder, 6], ['seed coins', coinsMini, 4], ['tail -f /var/log/seed', function (x) { return log(x, true); }, 5], ['ls ~/links', footer, 4]
     ];
     var chain = S.sleep(S.reduced ? 0 : 1500);
@@ -354,8 +390,15 @@
     T.html(o, '<div class="tg fx" id="fX"><span class="lb">show  </span><button class="b on" data-v="all">all</button><button class="b" data-v="open">no coin</button><button class="b" data-v="coin">has a coin</button><button class="b" data-v="chat">can talk ✦</button></div>');
     T.html(o, '<div class="tg fx" id="fO"><span class="lb">sort  </span><button class="b on" data-v="risk">most at risk</button><button class="b" data-v="big">biggest</button><button class="b" data-v="small">smallest</button><button class="b" data-v="seeded">most seeded</button><button class="b" data-v="name">name</button></div>');
     T.html(o, '<div class="gap"></div><div class="acts"><div class="grep" style="flex:1"><span>grep ›</span><input class="in" id="aq" placeholder="model, org or license" autocomplete="off" spellcheck="false"></div><span class="dim" id="aShown"></span><button class="b mobonly" id="aF">more filters</button></div><div class="gap"></div>');
-    var tw = T.html(o, '<div class="tw"><table class="tt"><thead><tr><th><span class="hide-s">health</span></th><th>model</th><th class="num">size</th><th class="seedcol"><span class="hide-s">full seeders</span><span class="ms">full</span></th><th class="num hide-s">peers</th><th class="hide-s">license</th><th class="act">coin</th></tr></thead><tbody></tbody></table></div>');
+    var tw = T.html(o, '<div class="tw"><table class="tt"><thead><tr><th><span class="hide-s">health</span></th><th class="srt" data-o="name">model</th><th class="num srt" data-o="size">size ↕</th><th class="seedcol srt on" data-o="risk"><span class="hide-s">full seeders</span><span class="ms">full</span></th><th class="num hide-s srt" data-o="seeded">peers</th><th class="hide-s">license</th><th class="act">coin</th></tr></thead><tbody></tbody></table></div>');
     var tb = tw.querySelector('tbody'); wireRows(tb, 7);
+    tw.querySelector('thead').addEventListener('click', function (e) {
+      var th = e.target.closest('th.srt'); if (!th) return;
+      var k = th.getAttribute('data-o'); F.o = k === 'size' ? (F.o === 'big' ? 'small' : 'big') : k;
+      $$('th.srt', tw).forEach(function (x) { x.classList.toggle('on', x === th); });
+      $$('#fO button', o).forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-v') === F.o); });
+      SHOW = 50; paint();
+    });
     var more = T.html(o, '<div class="acts" style="margin-top:10px"><button class="b" id="aMore" hidden>show 50 more</button><span class="dim" id="aFoot"></span></div>');
     $('#aq', o).value = F.q;
     function list() {
@@ -396,6 +439,54 @@
       head.innerHTML = '<span class="cmt">openface.co · ' + ms.length + ' models · <span class="e">▲ ' + c.endangered + '</span> <span class="v">◆ ' + c.vulnerable + '</span> <span class="i">● ' + c.immortal + '</span> · ' + coin + ' with a coin · ' + chat + ' can talk ✦ · read ' + S.hms(Date.now()) + ' utc</span>';
       paint();
     }).catch(function () { tb.innerHTML = '<tr><td colspan="7" class="co">openface.co did not answer. try again in a minute.</td></tr>'; });
+  };
+
+  // ------------------------------------------------------------ one model: its own page
+  V.model = function (ctx) {
+    var o = ctx.out, g = ctx.gen, want = ctx.args.join(' ').trim();
+    if (!want) { T.line(o, '<span class="dim">usage:</span> model &lt;org/model&gt; <span class="dim">· or press ctrl+k and type a name</span>'); return top(o, 8); }
+    var l0 = T.line(o, ''), stop = T.spin(l0, 'reading ' + esc(want) + ' from openface.co');
+    return S.models().then(function (ms) {
+      var w = want.toLowerCase(), m = ms.find(function (x) { return x.id.toLowerCase() === w; }) || ms.find(function (x) { return x.id.toLowerCase().indexOf(w) >= 0; }) || ms.find(function (x) { return S.splitId(x.id)[1].toLowerCase().indexOf(w) >= 0; });
+      if (!m) throw new Error('no model matching ' + want + ' in the archive. try: archive ' + want);
+      return Promise.all([S.api('model', { id: m.id }), ms]);
+    }).then(function (r) {
+      stop(); l0.remove(); if (!T.alive(g)) return;
+      var d = r[0], ms = r[1], org = S.splitId(d.id)[0], name = S.splitId(d.id)[1], sl = d.slices;
+      if (location.pathname !== '/model/' + d.id) history.replaceState(null, '', '/model/' + d.id);
+      T.cwd('~/archive/' + name.toLowerCase());
+      T.html(o, '<div class="mh"><div class="mh-t"><span class="org">' + esc(org) + ' /</span>' + esc(name) + '</div>' +
+        '<div>' + S.hchip(d.health) + ' <span class="dim">·</span> ' + d.seeders + ' seeder' + (d.seeders === 1 ? '' : 's') + ' online (' + d.full + ' full, ' + d.partial + ' partial) <span class="dim">·</span> ' + S.bytes(d.size) + ' <span class="dim">·</span> ' + d.files + ' files <span class="dim">·</span> ' + esc(d.license) + (d.verifiedOrg ? ' <span class="dim">·</span> <span class="gg">verified org</span>' : '') + '</div>' +
+        '<div class="gap"></div><div class="acts">' + (d.coin ? '<a class="b g" href="/coin/' + d.coin.mint + '">open $' + esc(d.coin.symbol) + '</a>' : '<a class="b g" href="/launch?model=' + enc(d.id) + '">adopt with a coin</a>') +
+        (d.chat ? '<a class="b" href="/chat?model=' + enc(d.id) + '">talk to it</a>' : '') + '<button class="b" data-copy="' + esc(d.pull) + '">copy the pull command</button>' +
+        (d.upstream ? '<a class="b" target="_blank" rel="noopener" href="' + esc(d.upstream) + '">upstream ↗</a>' : '') + '<a class="b" target="_blank" rel="noopener" href="https://openface.co">openface.co ↗</a></div></div>');
+      // one square per slice, or per a few slices when a model has more slices than fit
+      var stot = sl ? Math.max(0, Number(sl.total) || 0) : 0, scov = sl ? Math.min(stot, Math.max(0, Number(sl.covered) || 0)) : 0;
+      var per = Math.max(1, Math.ceil(stot / (innerWidth < 700 ? 120 : 320))), total = Math.ceil(stot / per), cov = scov ? Math.min(total, Math.max(1, Math.round(scov / per))) : 0, cells = '';
+      for (var i = 0; i < total; i++) cells += '<i' + (i < cov ? ' class="on"' : '') + '></i>';
+      var grid = T.html(o, '<div class="grid2"></div>');
+      grid.innerHTML = pane('swarm', '<a target="_blank" rel="noopener" href="https://openface.co">openface.co ↗</a>',
+          '<div class="kv">' + kv('seeders', d.seeders + ' online · ' + d.full + ' full · ' + d.partial + ' partial') +
+          kv('tier', S.hchip(d.health) + ' <span class="dim">· ' + (d.seeders >= 10 ? 'immortal' : 'immortal at 10 seeders: ' + (10 - d.seeders) + ' more') + '</span>') +
+          kv('toward 10', S.seedBar(d.seeders)) + kv('coverage', (d.coverage != null ? d.coverage + '%' : '—') + (sl ? ' <span class="dim">· ' + sl.covered + ' of ' + sl.total + ' slices of ' + S.bytes(sl.size) + ' have a seeder</span>' : '')) + '</div>' +
+          (total ? '<div class="slices">' + cells + '</div><div class="note">one square per ' + (per === 1 ? 'slice' : per + ' slices') + '; the lit share is the share of slices at least one seeder has. the count is openface\'s, the order is not.</div>' : '')) +
+        pane('files', 'how to fetch it',
+          '<div class="kv">' + kv('size', S.bytes(d.size) + ' · ' + d.files + ' files') + kv('revision', esc(S.short(d.revision, 12, 6) || '—')) +
+          kv('infohash', d.infohash ? '<span class="copy" data-copy="' + esc(d.infohash) + '">' + esc(S.short(d.infohash, 14, 8)) + '</span>' : '—') +
+          kv('magnet', d.magnet ? '<span class="copy" data-copy="' + esc(d.magnet) + '">copy the magnet link</span>' : '—') +
+          kv('webseeds', (d.webseeds || []).length ? d.webseeds.map(function (w) { return '<span class="copy" data-copy="' + esc(w) + '">' + esc(S.short(w.replace(/^https?:\/\//, ''), 26, 10)) + '</span>'; }).join('<br>') : '—') +
+          kv('trackers', (d.trackers || []).length ? d.trackers.map(esc).join('<br>') : '—') + '</div>');
+      var g2 = T.html(o, '<div class="grid2"></div>');
+      g2.innerHTML = pane('seed it yourself', 'openface\'s cli', '<div class="l"><span class="dim"># install, then pull and keep seeding. every full copy counts.</span>\n<span class="gg copy" data-copy="curl -fsSL https://openface.co/install.sh | sh">curl -fsSL https://openface.co/install.sh | sh</span>\n<span class="gg copy" data-copy="' + esc(d.pull) + '">' + esc(d.pull) + '</span></div>') +
+        pane('security', 'openface.co', '<div class="kv">' + kv('scan', esc(d.security || '—') + (d.securityNotes ? ' <span class="dim">· ' + esc(d.securityNotes) + '</span>' : '')) + kv('witnesses', d.witnesses + ' signed attestation' + (d.witnesses === 1 ? '' : 's')) + kv('tags', (d.tags || []).length ? d.tags.map(esc).join(' · ') : '—') + kv('updated', d.updated ? S.ago(Date.parse(d.updated)) : '—') + '</div>');
+      var same = ms.filter(function (x) { return S.splitId(x.id)[0] === org && x.id !== d.id; }).sort(function (a, b) { return b.size - a.size; }).slice(0, 8);
+      if (same.length) {
+        var sp = T.html(o, pane('more from ' + esc(org), same.length + ' shown', '<div class="tw"><table class="tt"><tbody>' + same.map(function (x) { return '<tr class="row" data-href="/model/' + esc(x.id) + '"><td>' + S.hchip(x.health) + '</td><td class="mid">' + S.idHtml(x.id) + '</td><td class="num">' + S.bytes(x.size) + '</td><td class="seedcol">' + S.seedBar(x.seeders) + ' <span class="dim">' + x.seeders + '</span></td><td class="act">' + adopt(x) + '</td></tr>'; }).join('') + '</tbody></table></div>'));
+        wireCoinRows(sp);
+      }
+      T.html(o, pane('verify', 'every number above', '<div class="kv">' + kv('openface', '<a target="_blank" rel="noopener" href="https://openface.co/api/v1/repos/model/' + esc(d.id) + '">openface.co/api/v1/repos/model/' + esc(d.id) + ' ↗</a>') +
+        kv('seed', '<a target="_blank" rel="noopener" href="/api/seed?a=model&id=' + enc(d.id) + '">/api/seed?a=model ↗</a>') + (d.upstream ? kv('upstream', '<a target="_blank" rel="noopener" href="' + esc(d.upstream) + '">' + esc(d.upstream.replace(/^https?:\/\//, '')) + ' ↗</a>') : '') + '</div>'));
+    }).catch(function (e) { stop(); l0.innerHTML = '<span class="co">' + esc(e.message) + '</span>'; });
   };
 
   // ------------------------------------------------------------ coins
@@ -455,6 +546,13 @@
         '<div><span class="dim">ca</span> <span class="copy brk" data-copy="' + esc(c.mint) + '">' + esc(c.mint) + '</span></div>' +
         '<div class="gap"></div><div class="acts"><a class="b g" target="_blank" rel="noopener" href="https://pump.fun/coin/' + esc(c.mint) + '">trade on the launchpad ↗</a><a class="b" target="_blank" rel="noopener" href="' + share + '">share on x ↗</a>' + (c.chat ? '<a class="b" href="/chat?model=' + enc(c.model.id) + '">talk to its model</a>' : '') + '<a class="b" target="_blank" rel="noopener" href="https://solscan.io/token/' + esc(c.mint) + '">solscan ↗</a></div>' +
         '</div></div>');
+      var mk = T.line(o, '<span class="mk">market · reading jupiter…</span>');
+      S.api('market', { mint: c.mint }).then(function (j) {
+        if (!j.listed) { mk.innerHTML = '<span class="mk">market · not listed on jupiter yet</span>'; return; }
+        mk.innerHTML = '<span class="mk">price <b>' + S.usd(j.usdPrice) + '</b> · mcap <b>' + S.usd(j.mcap) + '</b>' + (j.holders != null ? ' · holders <b>' + S.num(j.holders) + '</b>' : '') +
+          (j.change24h != null ? ' · 24h <b class="' + (j.change24h >= 0 ? 'gg' : 'co') + '">' + (j.change24h >= 0 ? '+' : '') + Number(j.change24h).toFixed(1) + '%</b>' : '') + (j.volume24h ? ' · volume 24h <b>' + S.usd(j.volume24h) + '</b>' : '') +
+          ' · <a target="_blank" rel="noopener" href="https://jup.ag/tokens/' + esc(c.mint) + '">jupiter ↗</a> <span class="dim2">read ' + S.hms(j.at) + '</span></span>';
+      }).catch(function () { mk.innerHTML = '<span class="mk">market · jupiter did not answer</span>'; });
       if (c.description) T.line(o, '<span class="dim">' + esc(c.description) + '</span>');
       var hist = (c.history || []).slice(-96), spark = hist.length > 1 ? S.spark(hist.map(function (x) { return x[1]; }), innerWidth < 700 ? 26 : 48) : '';
       var monthly = plan.monthlyEur, bal = led.balanceEur || 0, alive = (c.nodeList || []).filter(function (n) { return !n.stopped; });
@@ -465,7 +563,7 @@
         '<div>' + (h.health ? S.hchip(h.health) : '<span class="dim">health not read yet</span>') + (h.seeders == null ? '' : ' <span class="dim">·</span> ' + h.seeders + ' seeder' + (h.seeders === 1 ? '' : 's') + ' online, ' + h.full + ' full') + '</div>' +
         '<div class="meterbig">' + S.seedBar(h.seeders || 0) + ' <span class="dim">' + (h.seeders == null ? '' : h.seeders >= 10 ? 'immortal tier' : 'immortal at 10 seeders: ' + (10 - h.seeders) + ' more') + '</span></div>' +
         (spark ? '<div><span class="dim">seeders, hourly</span>  <span class="spark">' + spark + '</span></div>' : hist.length === 1 ? '<div class="dim">first reading ' + S.ago(hist[0][0]) + '. the chart fills in hour by hour.</div>' : '<div class="dim">the health history starts with the engine\'s first tick.</div>') +
-        '<div class="gap"></div><div class="acts"><button class="b" data-run="model ' + esc(c.model.id) + '">model details</button><span class="dim">' + S.bytes(c.model.size) + ' · ' + esc(c.model.license || '') + '</span></div>') +
+        '<div class="gap"></div><div class="acts"><a class="b" href="/model/' + esc(c.model.id) + '">the model\'s page</a><span class="dim">' + S.bytes(c.model.size) + ' · ' + esc(c.model.license || '') + '</span></div>') +
         pane('vault', '<a target="_blank" rel="noopener" href="https://solscan.io/account/' + esc(c.vault) + '">solscan ↗</a>',
           '<div class="kv">' + kv('on chain', ch.vaultSol != null ? S.sol(ch.vaultSol) : '<span class="dim">—</span>') +
           kv('waiting', ch.pendingSol != null ? S.sol(ch.pendingSol) + (ch.pendingSol > 0 ? ' <button class="b" id="feedB">move it to the vault</button>' : '') : '<span class="dim">—</span>') +
@@ -533,14 +631,25 @@
         locs.length ? '<div class="tw"><table class="tt"><thead><tr><th>location</th><th>server</th><th class="num hide-s">vcpu</th><th class="num hide-s">ram</th><th class="num">€/month</th><th class="num">disk €/GB-month</th></tr></thead><tbody>' + locs.map(function (k) { var l = cat.locations[k]; return '<tr><td class="hi">' + esc(k) + '</td><td>' + esc(l.type) + '</td><td class="num hide-s">' + (l.cores || '—') + '</td><td class="num hide-s">' + (l.memory ? l.memory + ' GB' : '—') + '</td><td class="num">' + S.eur(l.monthly) + '</td><td class="num">€' + Number(cat.volumeGbMonth).toFixed(4) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
           '<div class="note">example: a 300 GB model needs a ' + Math.ceil(300 * 1.08 + 8) + ' GB disk, about ' + S.eur(Math.min.apply(null, locs.map(function (k) { return cat.locations[k].monthly; })) + Math.ceil(300 * 1.08 + 8) * cat.volumeGbMonth) + ' a month per node.</div>'
           : '<div class="l dim">prices appear here after the first tick with a server key. they are read from hetzner\'s own price list, never typed in by hand.</div>'));
-      var nodesP = T.html(o, pane('nodes', 'every coin', '<div class="l"></div>'));
+      var nodesP = T.html(o, pane('nodes', S.num(e.maxNodes) + ' slots across seed', '<div class="rackw"></div><div class="l"></div>'));
+      function rack(rows) {
+        var n = e.maxNodes || 20, h = '';
+        for (var i = 0; i < n; i++) {
+          var x = rows[i];
+          if (!x) { h += '<i>free</i>'; continue; }
+          var nn = x[1], st = !nn.lastBeat ? 'idle' : !nn.up ? 'down' : (nn.usedBytes || 0) >= (x[0].model.size || 1) * 0.98 ? 'seeding' : '';
+          h += '<i class="run ' + st + '" title="' + esc(nn.name + ' · $' + x[0].symbol + ' · ' + nn.location) + '">' + esc(nn.location) + '</i>';
+        }
+        return '<div class="rack">' + h + '</div><div class="note">' + rows.length + ' of ' + n + ' slots in use · <span class="gg">■</span> seeding · <span class="am">■</span> pulling · <span class="dim2">■</span> no check-in yet · <span class="co">■</span> down · each light comes from that node\'s own check-ins</div>';
+      }
       var withNodes = (e.coins || []).filter(function (c) { return c.nodes > 0; }).slice(0, 20);
-      if (!withNodes.length) nodesP.lastElementChild.innerHTML = '<span class="dim">no nodes running yet. the first one starts when a coin\'s vault can prepay 30 days.</span>';
+      if (!withNodes.length) { $('.rackw', nodesP).innerHTML = rack([]); nodesP.lastElementChild.innerHTML = '<span class="dim">no nodes running yet. the first one starts when a coin\'s balance covers 30 days of one node.</span>'; }
       else {
         var stp = T.spin(nodesP.lastElementChild, 'reading nodes');
         Promise.all(withNodes.map(function (c) { return S.api('coin', { mint: c.mint }).catch(function () { return null; }); })).then(function (cs) {
           stp();
           var rows = []; cs.filter(Boolean).forEach(function (c) { (c.nodeList || []).filter(function (n) { return !n.stopped; }).forEach(function (n) { rows.push([c, n]); }); });
+          $('.rackw', nodesP).innerHTML = rack(rows);
           nodesP.lastElementChild.outerHTML = '<div class="tw"><table class="tt"><thead><tr><th>node</th><th>coin</th><th>model</th><th>where</th><th class="num">disk</th><th>last beat</th><th class="num">€/month</th></tr></thead><tbody>' + rows.map(function (x) { var c = x[0], n = x[1]; return '<tr><td class="hi">' + esc(n.name) + '</td><td><a href="/coin/' + c.mint + '">$' + esc(c.symbol) + '</a></td><td class="mid">' + S.idHtml(c.model.id) + '</td><td>' + esc(n.location) + '</td><td class="num">' + n.volGb + ' GB</td><td class="dim">' + (n.lastBeat ? S.ago(n.lastBeat) : 'not yet') + '</td><td class="num">' + S.eur(n.monthlyEur) + '</td></tr>'; }).join('') + '</tbody></table></div>';
         });
       }
@@ -597,19 +706,28 @@
       history.replaceState(null, '', '/chat?model=' + enc(m.id));
       var short = S.splitId(m.id)[1].toLowerCase(), msgs = [];
       var logEl = T.html(o, '<div class="chat"></div>');
-      T.line(logEl, 'now talking to <span class="hi">' + esc(m.id) + '</span>' + (m.coin ? ' · kept alive by <a href="/coin/' + m.coin.mint + '">$' + esc(m.coin.symbol) + '</a>' : '') + '. type below. <span class="dim">exit or esc leaves.</span>', 'sys');
-      T.mode({ ps1: '<span class="ps1x"><span class="p">you</span><span class="d"> ›</span></span>', hint: 'ask ' + short + ' anything · exit to leave', line: function (text) {
-        if (!text) return;
+      T.line(logEl, 'now talking to <a href="/model/' + esc(m.id) + '">' + esc(m.id) + '</a>' + (m.coin ? ' · kept alive by <a href="/coin/' + m.coin.mint + '">$' + esc(m.coin.symbol) + '</a>' : '') + '. type below. <span class="dim">exit or esc leaves.</span>', 'sys');
+      var SUG = ['who made you?', 'what are you good at?', 'what does it feel like to be kept alive by a memecoin?', 'explain bittorrent in one line'];
+      var sg = T.html(logEl, '<div class="sugg">' + SUG.map(function (q) { return '<button class="b" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>');
+      sg.addEventListener('click', function (e) { var b = e.target.closest('[data-ask]'); if (!b) return; sg.remove(); T.stickOn(); send(b.getAttribute('data-ask')); });
+      var busy = false;
+      function send(text) {
+        if (!text || busy) return;
+        if (sg.isConnected) sg.remove();
+        busy = true;
         T.line(logEl, esc(text), 'me');
         msgs.push({ role: 'user', content: text });
-        var a = T.line(logEl, '', 'ai'), stp = T.spin(a, '<span class="who">' + esc(short) + ' ›</span> <span class="dim">thinking</span>');
-        S.api('chat', null, { model: m.id, messages: msgs.slice(-8), coin: m.coin ? m.coin.symbol : undefined }).then(function (r) {
-          stp(); msgs.push({ role: 'assistant', content: r.reply });
-          a.innerHTML = '<span class="who">' + esc(short) + ' ›</span> <span class="rt"></span>';
-          var tk = setInterval(T.stick, 120);
-          return S.type(a.querySelector('.rt'), r.reply, 12).then(function () { clearInterval(tk); T.stick(); });
-        }).catch(function (er) { stp(); msgs.pop(); a.className = 'l sys'; a.innerHTML = '<span class="co">' + esc(er.message) + '</span>'; T.stick(); });
-      } });
+        var a = T.line(logEl, '', 'ai'), stp = T.spin(a, '<span class="who">' + esc(short) + ' ›</span> <span class="dim">thinking</span>'), got = false;
+        S.stream('chat', { model: m.id, messages: msgs.slice(-8), coin: m.coin ? m.coin.symbol : undefined, stream: true }, function (t, all) {
+          if (!got) { got = true; stp(); a.innerHTML = '<span class="who">' + esc(short) + ' ›</span> <span class="rt2"></span>'; }
+          a.querySelector('.rt2').textContent = all; T.stick();
+        }).then(function (all) {
+          if (!got) { stp(); a.innerHTML = '<span class="who">' + esc(short) + ' ›</span> <span class="rt2">' + esc(all || '…') + '</span>'; }
+          msgs.push({ role: 'assistant', content: all || '…' }); T.stick();
+        }).catch(function (er) { stp(); msgs.pop(); a.className = 'l sys'; a.innerHTML = '<span class="co">' + esc(er.message) + '</span>'; T.stick(); })
+          .then(function () { busy = false; });
+      }
+      T.mode({ ps1: '<span class="ps1x"><span class="p">you</span><span class="d"> ›</span></span>', hint: 'ask ' + short + ' anything · exit to leave', line: send });
       var q = $('#q'); if (q && matchMedia('(pointer:fine)').matches) q.focus();
     }
   };
@@ -626,6 +744,8 @@
     ['events', '/api/seed?a=events', 'the log: adoptions, fees, nodes, health, withdrawals'],
     ['cloudinit', '/api/seed?a=cloudinit', 'what every node runs, with placeholders for its name and key'],
     ['health', '/api/seed?a=health', 'is every upstream answering right now: openface, solana, price, hetzner, storage'],
+    ['balance', '/api/seed?a=balance&address=<wallet>', 'a wallet\'s SOL, read from the chain'],
+    ['market', '/api/seed?a=market&mint=<mint>', 'a coin\'s price, market cap and holders, read from jupiter'],
     ['meta', '/api/meta/<mint>', 'a coin\'s token metadata, as the launchpad reads it'],
     ['img', '/api/img/<mint>', 'a coin\'s logo']
   ];
@@ -640,7 +760,7 @@
     var SEC = [
       ['name', 'NAME', p('<b class="hi">seed</b> — tokens that keep AI alive. One coin per open AI model; its trading fees pay for servers that seed the model\'s weights.')],
       ['synopsis', 'SYNOPSIS', '<p class="syn">' + [
-        ['seed archive [grep]', 'every open model on openface.co and its seeders'], ['seed launch &lt;org/model&gt;', 'adopt a model with a coin: two signatures in your wallet'],
+        ['seed archive [grep]', 'every open model on openface.co and its seeders'], ['seed model &lt;org/model&gt;', 'one model: swarm, slices, files, how to seed it'], ['seed launch &lt;org/model&gt;', 'adopt a model with a coin: two signatures in your wallet'],
         ['seed coin &lt;$TICKER&gt;', 'one coin: vault, fees, nodes, model health'], ['seed verify &lt;$TICKER&gt;', 'check a coin against the chain, step by step'],
         ['seed vault &lt;mint&gt;', 'derive a coin\'s vault in your own browser'], ['seed engine', 'the rules, the prices, every node'], ['seed chat &lt;org/model&gt;', 'talk to a hosted copy of a model']
       ].map(function (r) { return '<span class="opt">' + r[0] + '</span>' + ' '.repeat(Math.max(2, 28 - r[0].replace(/&lt;|&gt;/g, '.').length)) + r[1]; }).join('\n') + '</p>'],
@@ -678,7 +798,7 @@
         ['node', 'one server and one disk seeding one model.'], ['studio', 'the wallet that runs seed: vaults derive from it, and it pays the servers.']
       ].map(function (r) { return '<span class="opt">' + r[0].padEnd(14) + '</span>' + r[1]; }).join('\n') + '</p>'],
       ['commands', 'COMMANDS', '<p class="syn">' + [
-        ['help', 'every command'], ['status · map · top', 'the archive right now'], ['model &lt;org/model&gt;', 'one model'], ['pull &lt;org/model&gt;', 'seed a model yourself'],
+        ['ctrl+k', 'find any model, coin, page or command'], ['help', 'every command'], ['status · map · insights · top', 'the archive right now'], ['model &lt;org/model&gt;', 'a model\'s own page'], ['info &lt;org/model&gt;', 'a quick look'], ['pull &lt;org/model&gt;', 'seed a model yourself'],
         ['coins · coin &lt;$T&gt;', 'coins'], ['verify &lt;$T&gt; · vault &lt;mint&gt;', 'check a coin'], ['engine · cloudinit', 'the servers'], ['api', 'the endpoints'],
         ['chat · talk &lt;m&gt; &lt;q&gt;', 'talk to a model'], ['doctor', 'is every upstream answering'], ['log · price · ping', 'live readings'], ['whoami · connect', 'your wallet']
       ].map(function (r) { return '<span class="opt">' + r[0] + '</span>' + ' '.repeat(Math.max(2, 30 - r[0].replace(/&lt;|&gt;/g, '.').length)) + r[1]; }).join('\n') + '</p>'],
@@ -801,8 +921,10 @@
   T.def('ladder', function (o) { return ladder(o); });
   T.def('log', { alias: ['tail', 'events'], run: function (o) { return log(o, false); } });
   T.def('motd', { alias: ['logo', 'banner'], run: function (o) { motd(o, T.gen()); } });
-  T.def('model', { alias: ['info', 'show', 'cat'], run: function (o, a) {
-    if (!a[0]) return T.line(o, '<span class="dim">usage:</span> model &lt;org/model&gt; <span class="dim">· tab completes names</span>');
+  T.def('model', { view: true, nav: 'archive', path: function (a) { return a[0] ? '/model/' + a[0] : '/archive'; }, cwd: function (a) { return '~/archive' + (a[0] ? '/' + S.splitId(a[0])[1].toLowerCase() : ''); }, cmd: function (a) { return 'seed model ' + (a[0] || ''); } });
+  T.def('insights', { alias: ['numbers', 'stats-full'], run: function (o) { return insights(o); } });
+  T.def('info', { alias: ['show', 'cat'], run: function (o, a) {
+    if (!a[0]) return T.line(o, '<span class="dim">usage:</span> info &lt;org/model&gt; <span class="dim">· a quick look; model &lt;org/model&gt; opens its page</span>');
     var l = T.line(o, ''), stop = T.spin(l, 'reading ' + esc(a[0]));
     var id = a[0];
     return S.models().then(function (ms) { var m = ms.find(function (x) { return x.id.toLowerCase() === id.toLowerCase(); }) || ms.find(function (x) { return x.id.toLowerCase().indexOf(id.toLowerCase()) >= 0; }); if (!m) throw new Error('no model matching ' + id + ' in the archive'); return modelDetail(m.id); })
