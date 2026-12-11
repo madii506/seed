@@ -110,6 +110,15 @@
   S.fuzzy = function (q, s) {
     q = String(q || '').toLowerCase(); var t = String(s || '').toLowerCase();
     if (!q) return [1, []];
+    // a contiguous hit beats letters scattered across the string; prefer one that starts a word
+    var at = -1, k = t.indexOf(q), wb = function (x) { return x === 0 || /[\/\-_.\s$]/.test(t[x - 1]); };
+    while (k >= 0) { if (wb(k)) { at = k; break; } if (at < 0) at = k; k = t.indexOf(q, k + 1); }
+    if (at >= 0) {
+      var hit = [], base = 0; for (var r = 1; r <= q.length; r++) { hit.push(at + r - 1); base += 1 + r * 2; }
+      var seg = t.slice(t.lastIndexOf('/') + 1);
+      return [base + (wb(at) ? 6 : 0) + (seg === q || t === q ? 40 : 0) - at * 0.15 - t.length * 0.02 + (at === 0 ? 20 : 8), hit];
+    }
+    q = q.replace(/\s+/g, ''); if (!q) return [1, []];
     var i = 0, j = 0, sc = 0, run = 0, pos = [];
     while (i < q.length && j < t.length) {
       if (q[i] === t[j]) { run++; sc += 1 + run * 2 + (j === 0 || /[\/\-_.\s$]/.test(t[j - 1]) ? 6 : 0); pos.push(j); i++; } else run = 0;
