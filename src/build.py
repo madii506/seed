@@ -3,7 +3,7 @@ import pathlib, hashlib
 
 SRC = pathlib.Path(__file__).parent
 ROOT = SRC.parent
-SITE = 'https://seed-it.vercel.app'
+SITE = 'https://seed-eight-vert.vercel.app'
 DESC = 'Tokens that keep AI alive. One coin per open model: its trading fees rent servers that seed the model\'s weights for anyone to download.'
 SCRIPTS = ['wallet', 'core', 'app', 'views', 'launch']
 
@@ -59,8 +59,6 @@ def page():
     <a class="brand" href="/" aria-label="SEED home"><i class="sprout" aria-hidden="true"></i>SEED</a>
     <span class="cwd" id="cwd"><span class="u">seeder@seed</span>:<span class="p">~</span></span>
     <span class="sp"></span>
-    <span class="live" id="live" title="live from openface.co"><i></i><span>connecting</span></span>
-    <span class="clock" id="clock">--:--:-- utc</span>
     <button class="b g" id="wbtn">connect</button>
   </header>
   <nav class="wins" id="wins" aria-label="pages">{wins}</nav>
@@ -70,7 +68,6 @@ def page():
     <section class="pane"><span class="pt">on watch</span><span class="pr">no coin yet</span><div class="watch" id="watch"><div class="dim">loading…</div></div></section>
     <section class="pane"><span class="pt">engine</span><span class="pr" id="eAt">—</span><div class="sw" id="eng"><span class="dim">reading…</span></div></section>
     <section class="pane"><span class="pt">wallet</span><div class="wal" id="wal"></div></section>
-    <div class="sfoot"><a href="https://x.com/seeditfun" target="_blank" rel="noopener">x.com/seeditfun</a> · <a href="https://github.com/madii506/seed" target="_blank" rel="noopener">github</a> · <a href="https://openface.co" target="_blank" rel="noopener">openface.co</a><br>not affiliated with openface or any model's makers.<br>nothing here is financial advice.</div>
   </aside>
   <div class="scrim" id="scrim"></div>
   <main class="term" id="term">
